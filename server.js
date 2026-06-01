@@ -18,7 +18,7 @@ const os = require('os');
 const path = require('path');
 const { URL } = require('url');
 const { getUsage } = require('./usage');
-const { startWatcher } = require('./watcher');
+const { startWatcher, reportFromTranscripts, listSessions } = require('./watcher');
 const qrcode = require('./public/vendor/qrcode.js');
 
 const PORT = parseInt(process.env.CC_MONITOR_PORT || '4317', 10);
@@ -306,6 +306,35 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && pathname === '/api/usage') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(lastUsage || safeUsage()));
+  }
+
+  // 2b2) 今日战报：聚合 events.jsonl 里今天的活动
+  if (req.method === 'GET' && pathname === '/api/report') {
+    const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+    const dayStart = startOfToday.getTime();
+    // 从 transcript 统一聚合：终端 + 桌面端都覆盖，天然不重复
+    let bySession = {};
+    try { bySession = reportFromTranscripts(dayStart); } catch (_) {}
+    const sessions = Object.entries(bySession).map(([id, s]) => ({ id, ...s }));
+    const totals = {
+      sessions: sessions.length,
+      projects: new Set(sessions.map((s) => s.project)).size,
+      prompts: sessions.reduce((a, s) => a + s.prompts, 0),
+      toolCalls: sessions.reduce((a, s) => a + s.toolCalls, 0),
+      terminal: sessions.filter((s) => s.kind !== 'desktop').length,
+      desktop: sessions.filter((s) => s.kind === 'desktop').length,
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ date: startOfToday.toLocaleDateString(), totals, sessions, usage: safeUsage() }));
+  }
+
+  // 2b3) 历史会话列表（冒险日志 + resume 用）
+  if (req.method === 'GET' && pathname === '/api/history') {
+    const days = Math.max(1, Math.min(60, parseInt(u.searchParams.get('days') || '7', 10)));
+    let list = [];
+    try { list = listSessions(Date.now() - days * 86400e3, 80); } catch (_) {}
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ sessions: list }));
   }
 
   // 2c) 连接信息（给 dashboard 生成 QR 用）

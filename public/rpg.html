@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Sidekick RPG" />
+<title>AI Agent Sidekick — 冒险日志</title>
+<style>
+  /* 像素字体：拉丁用 Press Start 2P，中文尽量用 Zpix 像素字（加载失败则回退） */
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+  @font-face {
+    font-family: 'Zpix';
+    src: url('https://cdn.jsdelivr.net/gh/SolidZORO/zpix-pixel-font/dist/Zpix.woff2') format('woff2'),
+         url('https://cdn.jsdelivr.net/gh/SolidZORO/zpix-pixel-font/dist/Zpix.ttf') format('truetype');
+    font-display: swap;
+  }
+  :root {
+    --bg:#1a1228; --bg2:#241738; --ink:#f4f1e8; --dim:#a99fc4;
+    --frame:#f4f1e8; --frame2:#7b5cff; --gold:#ffd23f;
+    --run:#49b4ff; --wait:#ffd23f; --done:#5ddб6a; --done2:#5dd66a; --fail:#ff5a6a; --xp:#7bff8e;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; image-rendering:pixelated; }
+  body {
+    margin:0; color:var(--ink);
+    font-family:'Zpix','Press Start 2P', ui-monospace, monospace;
+    background:
+      repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 2px, transparent 2px 4px),
+      radial-gradient(1000px 600px at 50% -10%, #2c1c52, transparent 60%),
+      var(--bg);
+    background-attachment:fixed; min-height:100vh; line-height:1.7;
+    padding: env(safe-area-inset-top) 10px calc(env(safe-area-inset-bottom) + 24px);
+  }
+  /* 复古字号：英文/数字用 Press Start 2P，会更"游戏" */
+  .pix { font-family:'Press Start 2P', monospace; }
+
+  /* 经典 RPG 对话框：双层像素描边 */
+  .win { background:var(--bg2); border:3px solid var(--frame);
+    box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--frame2), 4px 4px 0 6px rgba(0,0,0,.4);
+    border-radius:2px; padding:14px 16px; }
+
+  header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:12px 8px; }
+  header .logo { font-size:20px; filter: drop-shadow(2px 2px 0 #000); }
+  header h1 { font-size:13px; margin:0; color:var(--gold); text-shadow:2px 2px 0 #000; letter-spacing:1px; }
+  header .date { font-size:10px; color:var(--dim); }
+  .conn { font-size:10px; color:var(--dim); display:inline-flex; align-items:center; gap:6px; }
+  .dot { width:8px; height:8px; background:var(--fail); box-shadow:2px 2px 0 #000; }
+  .dot.on { background:var(--done); }
+  .spacer { margin-left:auto; }
+  .lnk { font-size:10px; color:var(--ink); text-decoration:none; background:var(--bg2);
+    border:2px solid var(--frame2); padding:6px 9px; box-shadow:2px 2px 0 #000; }
+  .lnk:active { transform:translate(1px,1px); }
+
+  /* 今日战绩 */
+  .stats { margin:10px 8px; }
+  .stats .hd { font-size:11px; color:var(--gold); margin-bottom:10px; text-shadow:1px 1px 0 #000; }
+  .statgrid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+  .stat .k { font-size:10px; color:var(--dim); }
+  .stat .v { font-size:16px; margin-top:6px; text-shadow:1px 1px 0 #000; }
+  .stat .v.xp { color:var(--xp); } .stat .v.gold { color:var(--gold); } .stat .v.mp { color:var(--run); }
+  .pricing { font-size:9px; color:var(--dim); margin-top:10px; }
+
+  .sect { font-size:11px; color:var(--gold); margin:18px 12px 8px; text-shadow:1px 1px 0 #000; }
+  /* 队伍/冒险者 */
+  .party { margin:0 8px; display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); }
+  .empty { grid-column:1/-1; text-align:center; color:var(--dim); padding:50px 10px; font-size:11px; }
+  .hero { position:relative; }
+  .hero.ended { opacity:.5; }
+  .hero .top { display:flex; align-items:center; gap:10px; }
+  .hero .ava { font-size:30px; filter:drop-shadow(2px 2px 0 #000); }
+  .hero .nm { font-size:12px; }
+  .hero .loc { font-size:10px; color:var(--dim); margin-top:3px; word-break:break-all; }
+  .badge { font-size:8px; padding:3px 5px; border:2px solid; box-shadow:2px 2px 0 #000; }
+  .badge.terminal { color:var(--run); border-color:var(--run); }
+  .badge.desktop  { color:#c9a3ff; border-color:#9a7bff; }
+  .x { margin-left:auto; width:24px; height:24px; background:var(--bg); color:var(--dim);
+    border:2px solid var(--fail); box-shadow:2px 2px 0 #000; cursor:pointer; font-size:11px; padding:0; }
+  .x:active { transform:translate(1px,1px); }
+  .state { margin:12px 0 6px; font-size:11px; }
+  .state.running{color:var(--run);} .state.waiting{color:var(--wait);} .state.done{color:var(--done2);} .state.failed{color:var(--fail);}
+  /* HP/能量条（装饰） */
+  .bar { height:12px; background:#0d0a18; border:2px solid var(--frame); box-shadow:2px 2px 0 #000; position:relative; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:100%; }
+  .bar.running > i{ background:repeating-linear-gradient(90deg,var(--run) 0 6px,#2f6fae 6px 12px); animation:march 1s linear infinite; }
+  .bar.waiting > i{ background:var(--wait); width:50%; animation:blink 1s steps(2) infinite; }
+  .bar.done > i{ background:var(--done2); }
+  .bar.failed > i{ background:var(--fail); width:18%; }
+  @keyframes march { from{background-position:0 0} to{background-position:12px 0} }
+  @keyframes blink { 50%{opacity:.4} }
+  .speech { margin-top:12px; font-size:10px; background:#0d0a18; border:2px solid var(--frame2);
+    box-shadow:2px 2px 0 #000; padding:9px 10px; }
+  .skill { margin-top:8px; font-size:10px; color:var(--dim); }
+  .skill b { color:var(--xp); }
+
+  /* 遭遇事件（审批） */
+  .event { margin-top:12px; border:2px solid var(--wait); background:rgba(255,210,63,.1); box-shadow:2px 2px 0 #000; padding:10px; }
+  .event .t { font-size:10px; color:var(--wait); }
+  .event .cmd { font-size:9px; color:#ffe9a8; background:#0d0a18; border:2px solid var(--frame); padding:7px; margin:8px 0; max-height:80px; overflow:auto; word-break:break-all; }
+  .event .acts { display:flex; gap:8px; }
+  .event button { flex:1; font-size:10px; padding:9px 4px; border:2px solid #000; cursor:pointer; box-shadow:2px 2px 0 #000; font-family:inherit; }
+  .event button:active { transform:translate(1px,1px); }
+  .ev-yes{ background:var(--done2); color:#06210f; }
+  .ev-no{ background:var(--fail); color:#2a0606; }
+  .ev-always{ width:100%; margin-top:8px; background:var(--bg); color:var(--xp); border:2px solid var(--xp); box-shadow:2px 2px 0 #000; font-size:9px; padding:8px; cursor:pointer; font-family:inherit; }
+
+  /* 冒险日志 */
+  .log { margin:0 8px; max-height:320px; overflow:auto; }
+  .log .line { font-size:10px; padding:6px 4px; border-bottom:2px dotted #3a2c5e; color:var(--ink); }
+  .log .line .ts { color:var(--dim); margin-right:8px; }
+  .log .empty2 { color:var(--dim); font-size:10px; padding:14px 4px; }
+  .rid { font-size:9px; color:var(--gold); background:var(--bg); border:2px solid var(--frame2);
+    box-shadow:1px 1px 0 #000; padding:2px 6px; margin-left:6px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+  .rid:active { transform:translate(1px,1px); }
+
+  .overlay{position:fixed;inset:0;background:rgba(10,6,20,.8);display:none;align-items:center;justify-content:center;z-index:100;}
+  .overlay.show{display:flex;}
+  .qr-win{ text-align:center; }
+  .qr-win #qr{ background:#fff; padding:12px; display:inline-block; line-height:0; box-shadow:4px 4px 0 #000; }
+  .qr-win #qr img{ width:200px; height:200px; image-rendering:pixelated; }
+  .qr-win .url{ margin-top:14px; font-size:10px; color:var(--gold); word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">⚔️</span>
+  <h1>AI AGENT SIDEKICK</h1>
+  <span class="date pix" id="date">--</span>
+  <span class="conn"><span class="dot" id="dot"></span><span id="conn">连接中</span></span>
+  <span class="spacer"></span>
+  <button class="lnk" onclick="showConnect()">📱 连接</button>
+  <a class="lnk" href="/">🖥 标准视图</a>
+</header>
+
+<section class="stats win" id="statsWin" style="display:none">
+  <div class="hd">📜 今日战绩 · TODAY'S RECORD</div>
+  <div class="statgrid" id="statgrid"></div>
+  <div class="pricing" id="pricing"></div>
+</section>
+
+<div class="sect">🛡 冒险小队 · PARTY</div>
+<section class="party" id="party"><div class="empty">营地空无一人……<br/>去终端里开启一场冒险吧。</div></section>
+
+<div class="sect">📖 冒险日志 · ADVENTURE LOG</div>
+<section class="log win" id="log"><div class="empty2">尚无记录。</div></section>
+
+<div class="sect" style="display:flex;align-items:center;gap:10px">📜 今日战报 · BATTLE REPORT
+  <button class="lnk" style="margin-left:auto" onclick="loadReport()">🔄 刷新</button>
+</div>
+<section class="stats win" id="reportWin" style="display:none">
+  <div id="reportBody" style="font-size:11px;line-height:2"></div>
+  <div id="reportList" style="margin-top:12px"></div>
+</section>
+
+<div class="overlay" id="overlay" onclick="if(event.target===this)hideConnect()">
+  <div class="win qr-win">
+    <div style="font-size:11px;color:var(--gold);margin-bottom:10px">📱 扫码加入冒险</div>
+    <div id="qr"></div>
+    <div class="url" id="qrUrl">…</div>
+    <button class="lnk" style="margin-top:14px" onclick="hideConnect()">关闭</button>
+  </div>
+</div>
+
+<script src="/vendor/qrcode.js"></script>
+<script>
+const party = document.getElementById('party');
+const dot = document.getElementById('dot');
+const conn = document.getElementById('conn');
+const state = new Map();
+const logLines = [];
+const RANK = { waiting:0, running:1, failed:2, done:3 };
+const RPG = {
+  running:{ label:'⚔️ 战斗中', verb:'正在挥剑' },
+  waiting:{ label:'❗ 待命', verb:'等待你的号令' },
+  done:   { label:'🏕️ 休整', verb:'回到营地休整' },
+  failed: { label:'💀 阵亡', verb:'倒下了' },
+};
+const esc = x => String(x==null?'':x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const ava = s => s.source==='codex' ? '🤖' : '🧙';
+function questName(cwd){ if(!cwd) return '未知之地'; const p=cwd.split('/').filter(Boolean); return p[p.length-1]||'未知之地'; }
+function fmtTok(n){ n=n||0; if(n>=1e6) return (n/1e6).toFixed(2)+'M'; if(n>=1e3) return (n/1e3).toFixed(1)+'k'; return String(n); }
+function ago(t){ const s=Math.floor((Date.now()-t)/1000); if(s<60)return s+'秒前'; if(s<3600)return Math.floor(s/60)+'分前'; return Math.floor(s/3600)+'时前'; }
+function hhmm(t){ const d=new Date(t); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+
+function pushLog(s){
+  const r = RPG[s.status] || RPG.running;
+  let text;
+  if (s.status==='waiting' && s.pending) text = `${ava(s)} 「${esc(questName(s.cwd))}」 遭遇事件：是否准许施放 ${esc(s.pending.tool_name)}？`;
+  else if (s.lastTool && s.status==='running') text = `${ava(s)} 「${esc(questName(s.cwd))}」 施放技能 <b style="color:var(--xp)">${esc(s.lastTool)}</b>`;
+  else text = `${ava(s)} 「${esc(questName(s.cwd))}」 ${r.verb}`;
+  const last = logLines[0];
+  if (last && last.text === text && last.id === s.id) return;   // 去重连续相同
+  logLines.unshift({ at: Date.now(), text, id: s.id });
+  if (logLines.length>150) logLines.pop();
+  renderLog();
+}
+function fmtWhen(t){
+  const d=new Date(t), n=new Date();
+  const sameDay = d.toDateString()===n.toDateString();
+  const p=x=>('0'+x).slice(-2);
+  return (sameDay?'':`${p(d.getMonth()+1)}-${p(d.getDate())} `)+p(d.getHours())+':'+p(d.getMinutes());
+}
+function renderLog(){
+  const el = document.getElementById('log');
+  if (!logLines.length){ el.innerHTML='<div class="empty2">尚无记录。</div>'; return; }
+  el.innerHTML = logLines.map(l=>{
+    const chip = l.id ? `<button class="rid" title="复制 claude --resume 命令" onclick="copyResume('${esc(l.id)}',this)">⟲ ${esc(l.id).slice(0,8)}</button>` : '';
+    return `<div class="line"><span class="ts">${fmtWhen(l.at)}</span>${l.text}${chip}</div>`;
+  }).join('');
+}
+// 复制 resume 命令（http 局域网下 clipboard 可能不可用，做多重回退）
+function copyResume(id, btn){
+  const cmd = 'claude --resume ' + id;
+  const ok = ()=>{ if(btn){ const o=btn.textContent; btn.textContent='✓ 已复制'; setTimeout(()=>btn.textContent=o,1200); } };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(cmd).then(ok).catch(()=>fbCopy(cmd,ok));
+  } else fbCopy(cmd, ok);
+}
+function fbCopy(text, ok){
+  try{ const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); ok&&ok(); }
+  catch(_){ window.prompt('复制 resume 命令：', text); }
+}
+// 启动时把近 7 天的历史会话灌进日志（带 session id）
+function seedHistory(){
+  fetch('/api/history?days=7').then(r=>r.json()).then(d=>{
+    (d.sessions||[]).forEach(s=>{
+      const av = s.kind==='desktop' ? '🖥' : '🧙';
+      const text = `${av} 「${esc(s.project)}」 ${esc(s.summary)}`;
+      if (!logLines.find(l=>l.id===s.id)) logLines.push({ at:s.at, text, id:s.id });
+    });
+    logLines.sort((a,b)=>b.at-a.at);
+    if (logLines.length>150) logLines.length=150;
+    renderLog();
+  }).catch(()=>{});
+}
+
+function render(){
+  const list = Array.from(state.values()).sort((a,b)=>(RANK[a.status]-RANK[b.status])||(b.updatedAt-a.updatedAt));
+  if (!list.length){ party.innerHTML='<div class="empty">营地空无一人……<br/>去终端里开启一场冒险吧。</div>'; return; }
+  party.innerHTML = list.map(s=>{
+    const r = RPG[s.status]||RPG.running;
+    return `<div class="hero win ${s.status} ${s.ended?'ended':''}">
+      <div class="top">
+        <span class="ava">${ava(s)}</span>
+        <div>
+          <div class="nm">${esc(questName(s.cwd))} <span style="color:var(--dim);font-size:9px">Lv.${s.source==='codex'?'CDX':'CLD'}</span></div>
+          <div class="loc">📍 ${esc(s.cwd)||'未知之地'}</div>
+          <button class="rid" style="margin-left:0;margin-top:6px" title="复制 claude --resume 命令" onclick="copyResume('${esc(s.id)}',this)">⟲ resume ${esc(s.id).slice(0,8)}</button>
+        </div>
+        <button class="x" title="解散" onclick="dismiss('${esc(s.id)}')">✖</button>
+      </div>
+      <span class="badge ${s.kind==='desktop'?'desktop':'terminal'}">${s.kind==='desktop'?'🖥 桌面':'⌨ 终端'}</span>
+      <div class="state ${s.status}">${r.label}</div>
+      <div class="bar ${s.status}"><i></i></div>
+      <div class="speech">💬 ${esc(s.summary)||'……'}</div>
+      ${s.lastTool?`<div class="skill">✨ 技能：<b>${esc(s.lastTool)}</b> · ${ago(s.updatedAt)}</div>`:`<div class="skill">${ago(s.updatedAt)}</div>`}
+      ${s.pending?`<div class="event">
+        <div class="t">⚠️ 遭遇事件！想要施放 <b>${esc(s.pending.tool_name)}</b></div>
+        ${s.pending.preview?`<div class="cmd">${esc(s.pending.preview)}</div>`:''}
+        <div class="acts">
+          <button class="ev-yes" onclick="decide('${esc(s.pending.id)}','allow',this)">▶ 准许</button>
+          <button class="ev-no" onclick="decide('${esc(s.pending.id)}','deny',this)">✖ 拒绝</button>
+        </div>
+        <button class="ev-always" onclick="decide('${esc(s.pending.id)}','always',this)">★ 准许，且永久结盟${s.pending.rememberKey?'「'+esc(s.pending.rememberKey)+'」':''}</button>
+      </div>`:''}
+    </div>`;
+  }).join('');
+}
+
+function upsert(s){ const prev=state.get(s.id); state.set(s.id,s); render(); if(!prev||prev.status!==s.status||prev.summary!==s.summary||prev.lastTool!==s.lastTool) pushLog(s); }
+function dismiss(id){ state.delete(id); render(); fetch('/api/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{}); }
+function decide(id,decision,btn){ if(btn){const p=btn.closest('.event'); if(p)p.querySelectorAll('button').forEach(b=>b.disabled=true); btn.textContent=decision==='deny'?'已拒绝':(decision==='always'?'已结盟':'已准许');}
+  fetch('/approve/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,decision})}).catch(()=>{}); }
+function onApproval(info){ const s=state.get(info.session_id); if(s){s.pending=info;state.set(s.id,s);render();pushLog(s);} if(navigator.vibrate)navigator.vibrate([120,60,120]); }
+function onApprovalResolved(p){ for(const s of state.values()){ if(s.pending&&s.pending.id===p.id) s.pending=null; } render(); }
+
+function renderUsage(u){
+  const win=document.getElementById('statsWin'); win.style.display='block';
+  const g=document.getElementById('statgrid');
+  if(!u||u.error){ g.innerHTML=`<div class="stat"><div class="k">用量</div><div class="v">读不到记录</div></div>`; return; }
+  const cell=(k,v,cls)=>`<div class="stat"><div class="k">${k}</div><div class="v ${cls||''}">${v}</div></div>`;
+  g.innerHTML =
+    cell('今日经验 XP', fmtTok(u.today.total), 'xp') +
+    cell('今日金币 💰', '$'+u.today.cost.toFixed(2), 'gold') +
+    cell('近'+u.blockHours+'h XP', fmtTok(u.block.total)) +
+    cell('法力 MP/分 🔥', fmtTok(u.burnPerMin), 'mp') +
+    cell('本周金币 💰', '$'+u.week.cost.toFixed(2), 'gold');
+  document.getElementById('pricing').textContent = (u.pricingNote||'') + (u.models&&u.models.length?'　职业: '+u.models.join(', '):'');
+}
+
+function showConnect(){ const ov=document.getElementById('overlay'); ov.classList.add('show');
+  fetch('/api/info').then(r=>r.json()).then(info=>{ const url=info.url||location.origin;
+    document.getElementById('qrUrl').textContent=url; const box=document.getElementById('qr'); box.innerHTML='';
+    if(typeof qrcode==='function'){ const qr=qrcode(0,'M'); qr.addData(url); qr.make(); box.innerHTML=qr.createImgTag(6,0); }
+  }).catch(()=>{ document.getElementById('qrUrl').textContent=location.origin; }); }
+function hideConnect(){ document.getElementById('overlay').classList.remove('show'); }
+
+document.getElementById('date').textContent = new Date().toLocaleDateString();
+
+// 今日战报
+function loadReport(){
+  fetch('/api/report').then(r=>r.json()).then(r=>{
+    document.getElementById('reportWin').style.display='block';
+    const t=r.totals||{}, u=r.usage||{};
+    const xp = u.today? fmtTok(u.today.total):'0';
+    const gold = u.today? u.today.cost.toFixed(2):'0.00';
+    const top = (r.sessions||[]).slice().sort((a,b)=>b.toolCalls-a.toolCalls)[0];
+    const lines=[];
+    if(!t.sessions){ lines.push('🌙 今日尚未出征，营火静候。'); }
+    else {
+      lines.push(`⚔️ 今日出击 <b style="color:var(--gold)">${t.sessions}</b> 次，转战 <b style="color:var(--gold)">${t.projects}</b> 处副本，接下 <b style="color:var(--gold)">${t.prompts}</b> 桩委托。`);
+      lines.push(`✨ 施放技能 <b style="color:var(--xp)">${t.toolCalls}</b> 次，获得经验 <b style="color:var(--xp)">${xp} XP</b>，消耗金币 <b style="color:var(--gold)">$${gold}</b>。`);
+      if(top&&top.toolCalls) lines.push(`🔥 鏖战最久：「<b>${esc(top.project)}</b>」（${top.toolCalls} 次技能）。`);
+      lines.push(`🗡 终端 <b>${t.terminal||0}</b> 队 · 🖥 桌面 <b>${t.desktop||0}</b> 队同行。`);
+      lines.push('🏕️ 小队安然归营，明日再战。');
+    }
+    document.getElementById('reportBody').innerHTML = lines.map(l=>`<div>${l}</div>`).join('');
+    const list=(r.sessions||[]).slice().sort((a,b)=>b.toolCalls-a.toolCalls).map(s=>{
+      const skills=Object.entries(s.tools||{}).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}×${v}`).join('  ');
+      const ki = s.kind==='desktop'?'🖥':'⌨';
+      return `<div style="font-size:10px;padding:7px 4px;border-bottom:2px dotted #3a2c5e">${ki} 「${esc(s.project)}」 · 委托${s.prompts} · 技能${s.toolCalls}<div style="color:var(--dim);margin-top:3px">${skills||'—'}</div></div>`;
+    }).join('');
+    document.getElementById('reportList').innerHTML = list;
+  }).catch(()=>{});
+}
+loadReport();
+seedHistory();
+
+let es;
+function connect(){
+  es=new EventSource('/events');
+  es.onopen=()=>{dot.classList.add('on');conn.textContent='已连接';};
+  es.onerror=()=>{dot.classList.remove('on');conn.textContent='重连中';};
+  es.onmessage=e=>{ const {type,payload}=JSON.parse(e.data);
+    if(type==='init'){ state.clear(); payload.forEach(s=>state.set(s.id,s)); render(); }
+    else if(type==='session') upsert(payload);
+    else if(type==='usage') renderUsage(payload);
+    else if(type==='approval') onApproval(payload);
+    else if(type==='approval-resolved') onApprovalResolved(payload);
+    else if(type==='removed'){ state.delete(payload.id); render(); }
+  };
+}
+connect();
+setInterval(render, 10000);
+</script>
+</body>
+</html>

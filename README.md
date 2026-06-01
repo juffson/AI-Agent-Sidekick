@@ -118,6 +118,17 @@ CC_MONITOR_GATE=Bash,Read node server.js   # 自定义工具名列表
 
 想要自动清理的话再开（可选）：设 `CC_MONITOR_TTL_MIN=30` 即"超过 30 分钟无活动自动移除"，`CC_MONITOR_SWEEP_MS` 调清扫频率。不设就是永久保留。
 
+## 🎮 RPG 视图（实验）
+
+把每天的工作当成一场冒险来记录。访问 `/rpg.html`（标准面板右上角有 🎮 RPG 入口），像素 RPG 风格：
+
+- **冒险小队**：每个会话 = 一名冒险者在某副本（项目）里。状态映射 ⚔️战斗中 / ❗待命 / 🏕️休整 / 💀阵亡，配像素 HP 条；工具 = ✨施放技能；审批 = 「⚠️遭遇事件」选择框（准许 / 拒绝 / ★永久结盟）。
+- **今日战报**（页面底部）：从 transcript 统一聚合当天战绩——出击次数、副本数、委托数、技能次数、经验(tokens)/金币(成本)、终端/桌面拆分、各副本工具明细。
+- **冒险日志**：进页面先灌入近 7 天历史会话，之后实时事件继续叠加。
+- **resume**：每条日志、每张卡片都带 `⟲ <session-id前8位>` 按钮，点一下复制 `claude --resume <完整id>`（http 局域网剪贴板受限时回退到手动复制）。
+
+像素字体走 CDN（Press Start 2P + Zpix），离线优雅回退；这是独立页面，不影响标准面板。
+
 ## 接入 Codex
 
 Codex 的 hook 配置随版本变化，原理一样：让它在事件发生时把 JSON POST 到 daemon。命令模板：
@@ -147,6 +158,7 @@ node simulate.js                    # 发送演示事件
 - `usage.js` — 解析 ~/.claude transcript，算 token 用量与等效成本
 - `watcher.js` — 监听 ~/.claude transcript，覆盖桌面端（hook 不触发）的会话状态
 - `public/index.html` — iPad dashboard（单文件 PWA，深色、大触控区、断线自动重连）
+- `public/rpg.html` — 像素 RPG 视图（冒险小队 / 今日战报 / 冒险日志 / resume）
 - `public/vendor/qrcode.js` — vendored QR 生成库（MIT，离线生成扫码）
 - `setup-claude-hooks.js` — 一键把 hook 写进 Claude Code 设置
 - `approve-hook.js` — PreToolUse 阻塞 hook，把权限确认搬到 iPad

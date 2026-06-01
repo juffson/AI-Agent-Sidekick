@@ -196,4 +196,70 @@ function poll(onUpdate) {
   }
 }
 
-module.exports = { startWatcher };
+// ---- 今日战报：从 transcript 统一聚合（覆盖终端 + 桌面端，天然不重复）----
+function tallyLine(obj, s) {
+  const type = obj.type;
+  const msg = obj.message || {};
+  if (type === 'assistant') {
+    const content = Array.isArray(msg.content) ? msg.content : [];
+    for (const c of content) {
+      if (c && c.type === 'tool_use' && c.name) { s.tools[c.name] = (s.tools[c.name] || 0) + 1; s.toolCalls++; }
+    }
+  } else if (type === 'user') {
+    const content = msg.content;
+    const isToolResult = Array.isArray(content) && content.some((c) => c && c.type === 'tool_result');
+    if (!isToolResult) s.prompts++;   // 真实用户指令（非工具回传）
+  }
+}
+
+// 返回 { sessionId: {project, prompts, tools, toolCalls, kind, updatedAt} }，只统计今天的行
+function reportFromTranscripts(dayStart) {
+  const bySession = {};
+  for (const f of listFiles()) {
+    let st; try { st = fs.statSync(f); } catch (_) { continue; }
+    if (st.mtimeMs < dayStart) continue;          // 今天没动过的文件直接跳过
+    const id = path.basename(f, '.jsonl');
+    const kind = kindOf(f);
+    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
+    let s = null;
+    for (const line of text.split('\n')) {
+      const t = line.trim(); if (!t) continue;
+      let o; try { o = JSON.parse(t); } catch (_) { continue; }
+      const ts = Date.parse(o.timestamp || (o.message && o.message.timestamp) || 0) || 0;
+      if (ts && ts < dayStart) continue;           // 只算今天的行
+      if (!s) s = bySession[id] = { project: '', prompts: 0, tools: {}, toolCalls: 0, kind, updatedAt: st.mtimeMs };
+      if (o.cwd) { const p = o.cwd.split('/').filter(Boolean).pop(); if (p) s.project = p; }
+      tallyLine(o, s);
+    }
+    if (s && !s.project) s.project = (cwdFromDir(f).split('/').filter(Boolean).pop()) || (kind === 'desktop' ? 'Cowork 任务' : '未知之地');
+  }
+  return bySession;
+}
+
+// 列出近期会话（用于冒险日志的历史记录 + resume）。读每个文件尾部取最后状态。
+function listSessions(sinceMs, limit) {
+  let files = [];
+  for (const f of listFiles()) {
+    let st; try { st = fs.statSync(f); } catch (_) { continue; }
+    if (st.mtimeMs < sinceMs) continue;
+    files.push({ f, mtime: st.mtimeMs });
+  }
+  files.sort((a, b) => b.mtime - a.mtime);
+  if (limit) files = files.slice(0, limit);
+  return files.map(({ f, mtime }) => {
+    const { last, cwd } = parseChunk(readTail(f, 65536));
+    const c = cwd || cwdFromDir(f);
+    const proj = (c.split('/').filter(Boolean).pop()) || (kindOf(f) === 'desktop' ? 'Cowork' : '未知之地');
+    return {
+      id: path.basename(f, '.jsonl'),
+      project: proj,
+      cwd: c,
+      kind: kindOf(f),
+      at: mtime,
+      status: (last && last.status) || 'done',
+      summary: (last && last.summary) || '（活动）',
+    };
+  });
+}
+
+module.exports = { startWatcher, reportFromTranscripts, listSessions };
