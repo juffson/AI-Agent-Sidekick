@@ -1,0 +1,13 @@
+# 运行时产物（含本机真实数据，切勿提交）
+events.jsonl
+allowlist.json
+pricing.json
+
+# 依赖与杂项
+node_modules/
+*.log
+*.bak
+*.bak.*
+.DS_Store
+.idea/
+.vscode/

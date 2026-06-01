@@ -1,0 +1,14 @@
+{
+  "name": "ai-agent-sidekick",
+  "version": "0.1.0",
+  "description": "AI Agent Sidekick —— 每天的 AI agent 助手面板：用 iPad 盯着 Mac 上 Claude Code / Codex 的任务，远程确认操作",
+  "type": "commonjs",
+  "bin": { "sidekick": "server.js" },
+  "scripts": {
+    "start": "node server.js",
+    "setup": "node setup-claude-hooks.js",
+    "unsetup": "node setup-claude-hooks.js --remove",
+    "demo": "node simulate.js"
+  },
+  "license": "MIT"
+}
