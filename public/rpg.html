@@ -8,12 +8,15 @@
 <meta name="apple-mobile-web-app-title" content="Sidekick RPG" />
 <title>AI Agent Sidekick — 冒险日志</title>
 <style>
-  /* 像素字体：拉丁用 Press Start 2P，中文尽量用 Zpix 像素字（加载失败则回退） */
-  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+  /* 像素字体：本地 vendor，零外部依赖（拉丁 Press Start 2P，中文 Zpix） */
+  @font-face {
+    font-family: 'Press Start 2P';
+    src: url('/vendor/fonts/PressStart2P.woff2') format('woff2');
+    font-display: swap;
+  }
   @font-face {
     font-family: 'Zpix';
-    src: url('https://cdn.jsdelivr.net/gh/SolidZORO/zpix-pixel-font/dist/Zpix.woff2') format('woff2'),
-         url('https://cdn.jsdelivr.net/gh/SolidZORO/zpix-pixel-font/dist/Zpix.ttf') format('truetype');
+    src: url('/vendor/fonts/Zpix.woff2') format('woff2');
     font-display: swap;
   }
   :root {

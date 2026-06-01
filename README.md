@@ -127,7 +127,7 @@ CC_MONITOR_GATE=Bash,Read node server.js   # 自定义工具名列表
 - **冒险日志**：进页面先灌入近 7 天历史会话，之后实时事件继续叠加。
 - **resume**：每条日志、每张卡片都带 `⟲ <session-id前8位>` 按钮，点一下复制 `claude --resume <完整id>`（http 局域网剪贴板受限时回退到手动复制）。
 
-像素字体走 CDN（Press Start 2P + Zpix），离线优雅回退；这是独立页面，不影响标准面板。
+像素字体已 vendor 到 `public/vendor/fonts/`（Press Start 2P + Zpix），**零外部依赖、完全离线可用**；这是独立页面，不影响标准面板。
 
 ## 接入 Codex
 
