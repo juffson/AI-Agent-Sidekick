@@ -193,7 +193,7 @@ function pushLog(s){
   else text = `${ava(s)} 「${esc(questName(s.cwd))}」 ${r.verb}`;
   const last = logLines[0];
   if (last && last.text === text && last.id === s.id) return;   // 去重连续相同
-  logLines.unshift({ at: Date.now(), text, id: s.id });
+  logLines.unshift({ at: Date.now(), text, id: s.id, source: s.source });
   if (logLines.length>150) logLines.pop();
   renderLog();
 }
@@ -207,13 +207,13 @@ function renderLog(){
   const el = document.getElementById('log');
   if (!logLines.length){ el.innerHTML='<div class="empty2">尚无记录。</div>'; return; }
   el.innerHTML = logLines.map(l=>{
-    const chip = l.id ? `<button class="rid" title="复制 claude --resume 命令" onclick="copyResume('${esc(l.id)}',this)">⟲ ${esc(l.id).slice(0,8)}</button>` : '';
+    const chip = l.id ? `<button class="rid" title="复制恢复命令" onclick="copyResume('${esc(l.id)}','${esc(l.source || 'claude')}',this)">⟲ ${esc(l.id).slice(0,8)}</button>` : '';
     return `<div class="line"><span class="ts">${fmtWhen(l.at)}</span>${l.text}${chip}</div>`;
   }).join('');
 }
 // 复制 resume 命令（http 局域网下 clipboard 可能不可用，做多重回退）
-function copyResume(id, btn){
-  const cmd = 'claude --resume ' + id;
+function copyResume(id, source, btn){
+  const cmd = (source === 'codex' ? 'codex resume ' : 'claude --resume ') + id;
   const ok = ()=>{ if(btn){ const o=btn.textContent; btn.textContent='✓ 已复制'; setTimeout(()=>btn.textContent=o,1200); } };
   if (navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(cmd).then(ok).catch(()=>fbCopy(cmd,ok));
@@ -230,7 +230,7 @@ function seedHistory(){
     (d.sessions||[]).forEach(s=>{
       const av = s.kind==='desktop' ? '🖥' : '🧙';
       const text = `${av} 「${esc(s.project)}」 ${esc(s.summary)}`;
-      if (!logLines.find(l=>l.id===s.id)) logLines.push({ at:s.at, text, id:s.id });
+      if (!logLines.find(l=>l.id===s.id)) logLines.push({ at:s.at, text, id:s.id, source:'claude' });
     });
     logLines.sort((a,b)=>b.at-a.at);
     if (logLines.length>150) logLines.length=150;
@@ -249,7 +249,7 @@ function render(){
         <div>
           <div class="nm">${esc(questName(s.cwd))} <span style="color:var(--dim);font-size:9px">Lv.${s.source==='codex'?'CDX':'CLD'}</span></div>
           <div class="loc">📍 ${esc(s.cwd)||'未知之地'}</div>
-          <button class="rid" style="margin-left:0;margin-top:6px" title="复制 claude --resume 命令" onclick="copyResume('${esc(s.id)}',this)">⟲ resume ${esc(s.id).slice(0,8)}</button>
+          <button class="rid" style="margin-left:0;margin-top:6px" title="复制恢复命令" onclick="copyResume('${esc(s.id)}','${esc(s.source)}',this)">⟲ resume ${esc(s.id).slice(0,8)}</button>
         </div>
         <button class="x" title="解散" onclick="dismiss('${esc(s.id)}')">✖</button>
       </div>
@@ -280,16 +280,21 @@ function onApprovalResolved(p){ for(const s of state.values()){ if(s.pending&&s.
 
 function renderUsage(u){
   const win=document.getElementById('statsWin'); win.style.display='block';
+  if(u&&u.disabled){win.style.display='none';return;}
   const g=document.getElementById('statgrid');
+  if(u&&u.loading){g.innerHTML='<div class="stat"><div class="k">用量</div><div class="v">读取中…</div></div>';return;}
   if(!u||u.error){ g.innerHTML=`<div class="stat"><div class="k">用量</div><div class="v">读不到记录</div></div>`; return; }
   const cell=(k,v,cls)=>`<div class="stat"><div class="k">${k}</div><div class="v ${cls||''}">${v}</div></div>`;
+  const codex = u.codexLimits && u.codexLimits.primary;
   g.innerHTML =
     cell('今日经验 XP', fmtTok(u.today.total), 'xp') +
     cell('今日金币 💰', '$'+u.today.cost.toFixed(2), 'gold') +
     cell('近'+u.blockHours+'h XP', fmtTok(u.block.total)) +
     cell('法力 MP/分 🔥', fmtTok(u.burnPerMin), 'mp') +
-    cell('本周金币 💰', '$'+u.week.cost.toFixed(2), 'gold');
-  document.getElementById('pricing').textContent = (u.pricingNote||'') + (u.models&&u.models.length?'　职业: '+u.models.join(', '):'');
+    cell('本周金币 💰', '$'+u.week.cost.toFixed(2), 'gold') +
+    (codex ? cell('Codex 额度剩余', Math.round(codex.remainingPercent)+'%', 'xp') : '');
+  document.getElementById('pricing').textContent = (u.pricingNote||'') + (u.models&&u.models.length?'　职业: '+u.models.join(', '):'') +
+    (u.codexLimits ? '　Codex 限额来自本地记录' : '');
 }
 
 function showConnect(){ const ov=document.getElementById('overlay'); ov.classList.add('show');
@@ -305,6 +310,7 @@ document.getElementById('date').textContent = new Date().toLocaleDateString();
 function loadReport(){
   fetch('/api/report').then(r=>r.json()).then(r=>{
     document.getElementById('reportWin').style.display='block';
+    if(r.disabled){document.getElementById('reportBody').textContent='只读观测模式已关闭历史统计。';document.getElementById('reportList').textContent='';return;}
     const t=r.totals||{}, u=r.usage||{};
     const xp = u.today? fmtTok(u.today.total):'0';
     const gold = u.today? u.today.cost.toFixed(2):'0.00';

@@ -16,13 +16,16 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { Worker } = require('worker_threads');
 const { URL } = require('url');
 const { getUsage } = require('./usage');
 const { startWatcher, reportFromTranscripts, listSessions } = require('./watcher');
+const { startCodexWatcher } = require('./codex-watcher');
 const qrcode = require('./public/vendor/qrcode.js');
 
 const PORT = parseInt(process.env.CC_MONITOR_PORT || '4317', 10);
 const USAGE_REFRESH_MS = parseInt(process.env.CC_MONITOR_USAGE_MS || '30000', 10);
+const OBSERVE_ONLY = process.argv.includes('--observe') || process.env.CC_MONITOR_MODE === 'observe';
 
 // ---- 远程审批策略 ---------------------------------------------------------
 // 哪些工具需要在 iPad 上点确认。默认只拦截敏感工具，避免每个只读操作都要点。
@@ -260,6 +263,18 @@ const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
+  // 只读模式不接收事件，也不参与工具审批。即使旧 hook 尚在，立即交还原会话。
+  if (OBSERVE_ONLY && req.method === 'POST' && pathname === '/approve') {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ decision: 'pass' }));
+  }
+  if (OBSERVE_ONLY && req.method === 'POST' && (pathname === '/event' || pathname === '/approve/decision')) {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: false, observeOnly: true }));
+  }
+
   // 1) hook 上报事件
   if (req.method === 'POST' && pathname === '/event') {
     let raw = '';
@@ -310,6 +325,10 @@ const server = http.createServer((req, res) => {
 
   // 2b2) 今日战报：聚合 events.jsonl 里今天的活动
   if (req.method === 'GET' && pathname === '/api/report') {
+    if (OBSERVE_ONLY) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ disabled: true, sessions: [], usage: { disabled: true } }));
+    }
     const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
     const dayStart = startOfToday.getTime();
     // 从 transcript 统一聚合：终端 + 桌面端都覆盖，天然不重复
@@ -342,7 +361,7 @@ const server = http.createServer((req, res) => {
     const ips = localIPs();
     const url = ips.length ? `http://${ips[0]}:${PORT}` : `http://localhost:${PORT}`;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ url, port: PORT, ips, gate: GATE_RAW }));
+    return res.end(JSON.stringify({ url, port: PORT, ips, gate: OBSERVE_ONLY ? 'off' : GATE_RAW, observeOnly: OBSERVE_ONLY }));
   }
 
   // 2d) PreToolUse 阻塞 hook 走这里：决定是否需要 iPad 确认
@@ -481,6 +500,7 @@ const server = http.createServer((req, res) => {
 // ---- 用量轮询 -------------------------------------------------------------
 let lastUsage = null;
 function safeUsage() {
+  if (OBSERVE_ONLY) return lastUsage || { loading: true };
   try { return getUsage(); } catch (e) { return { error: String(e && e.message || e) }; }
 }
 function refreshUsage() {
@@ -575,16 +595,26 @@ server.listen(PORT, () => {
     console.log('  用 iPad 相机扫下面的码直接打开：\n');
     printQR(`http://${ips[0]}:${PORT}`);
   }
-  console.log(`  hook 上报地址: http://127.0.0.1:${PORT}/event`);
+  if (!OBSERVE_ONLY) console.log(`  hook 上报地址: http://127.0.0.1:${PORT}/event`);
+  if (OBSERVE_ONLY) console.log('  模式: 只读观测（不处理 hook、审批；用量后台增量读取）');
   const gateDesc = GATE_RAW === 'off' ? '关闭'
     : GATE_RAW === 'all' ? '全部工具'
     : GATE_RAW === 'sensitive' ? '敏感工具 (' + SENSITIVE.join('/') + ')'
     : GATE_RAW;
-  console.log(`  远程审批: ${gateDesc}`);
-  console.log('  等待事件中... (先运行 setup-claude-hooks.js 接入 Claude Code)\n');
+  console.log(`  远程审批: ${OBSERVE_ONLY ? '关闭' : gateDesc}`);
+  console.log(OBSERVE_ONLY ? '  等待本地会话记录更新...\n' : '  等待事件中... (先运行 setup-claude-hooks.js 接入 Claude Code)\n');
   // 首次立刻算一遍，之后定时刷新用量
-  refreshUsage();
-  setInterval(refreshUsage, USAGE_REFRESH_MS);
+  if (OBSERVE_ONLY) {
+    const usageWorker = new Worker(path.join(__dirname, 'usage-worker.js'), { workerData: { refreshMs: USAGE_REFRESH_MS } });
+    usageWorker.on('message', (u) => { lastUsage = u; broadcast('usage', u); });
+    usageWorker.on('error', (error) => { lastUsage = { error: String(error && error.message || error) }; broadcast('usage', lastUsage); });
+    usageWorker.on('exit', (code) => {
+      if (code !== 0) { lastUsage = { error: `用量统计进程退出 (${code})` }; broadcast('usage', lastUsage); }
+    });
+  } else {
+    refreshUsage();
+    setInterval(refreshUsage, USAGE_REFRESH_MS);
+  }
   // 仅当显式开启 TTL 时才自动清扫；默认 session 一直保留，手动 ✕ 关掉
   if (SESSION_TTL_MS > 0) {
     setInterval(sweepSessions, parseInt(process.env.CC_MONITOR_SWEEP_MS || '60000', 10));
@@ -596,4 +626,5 @@ server.listen(PORT, () => {
   const watchDesc = (process.env.CC_MONITOR_WATCH || 'on') === 'off' ? '关闭' : `开启 (轮询 ${parseInt(process.env.CC_MONITOR_WATCH_MS || '2500', 10)}ms)`;
   console.log(`  transcript 监听: ${watchDesc}  <- 桌面端会话靠它`);
   startWatcher(upsertFromWatch);
+  if ((process.env.CC_MONITOR_WATCH || 'on') !== 'off') startCodexWatcher(upsertFromWatch);
 });

@@ -15,7 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const CLAUDE_DIR = path.join(os.homedir(), '.claude', 'projects');
+const CLAUDE_DIR = process.env.CC_MONITOR_CLAUDE_DIR || path.join(os.homedir(), '.claude', 'projects');
 const LOOKBACK_DAYS = parseInt(process.env.CC_MONITOR_LOOKBACK_DAYS || '8', 10);
 const BLOCK_HOURS = 5; // Claude 的滚动计费窗口
 
@@ -87,24 +87,50 @@ function parseLine(line) {
   return { id, ts, model, tokens };
 }
 
-// 文件级缓存：path -> { mtimeMs, records:[...] }
+// 文件级缓存：只解析新增字节，避免活跃 transcript 每 30 秒被整份重读。
 const cache = new Map();
+const READ_CHUNK_BYTES = 1024 * 1024;
+const MAX_LINE_BYTES = 4 * 1024 * 1024;
 
 function readFileRecords(file) {
   let st;
   try { st = fs.statSync(file); } catch (_) { return []; }
-  const hit = cache.get(file);
-  if (hit && hit.mtimeMs === st.mtimeMs) return hit.records;
-  let records = [];
+  let entry = cache.get(file);
+  if (!entry || entry.ino !== st.ino || st.size < entry.offset || (st.size === entry.offset && st.mtimeMs !== entry.mtimeMs)) {
+    entry = { ino: st.ino, offset: 0, mtimeMs: 0, records: [], partial: Buffer.alloc(0), dropping: false };
+    cache.set(file, entry);
+  }
+  if (st.size === entry.offset) return entry.records;
+  let fd;
   try {
-    const text = fs.readFileSync(file, 'utf8');
-    for (const line of text.split('\n')) {
-      const r = parseLine(line);
-      if (r) records.push(r);
+    fd = fs.openSync(file, 'r');
+    const cutoff = Date.now() - LOOKBACK_DAYS * 86400e3;
+    while (entry.offset < st.size) {
+      const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, st.size - entry.offset));
+      const count = fs.readSync(fd, buf, 0, buf.length, entry.offset);
+      if (!count) break;
+      entry.offset += count;
+      const data = entry.partial.length ? Buffer.concat([entry.partial, buf.subarray(0, count)]) : buf.subarray(0, count);
+      let start = 0;
+      for (let nl = data.indexOf(0x0a, start); nl >= 0; nl = data.indexOf(0x0a, start)) {
+        const line = data.subarray(start, nl);
+        if (!entry.dropping && line.length <= MAX_LINE_BYTES && line.includes('"usage"')) {
+          const r = parseLine(line.toString('utf8'));
+          if (r && r.ts >= cutoff) entry.records.push(r);
+        }
+        entry.dropping = false;
+        start = nl + 1;
+      }
+      entry.partial = data.subarray(start);
+      if (entry.partial.length > MAX_LINE_BYTES) {
+        entry.partial = Buffer.alloc(0);
+        entry.dropping = true;
+      }
     }
   } catch (_) {}
-  cache.set(file, { mtimeMs: st.mtimeMs, records });
-  return records;
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch (_) {} }
+  entry.mtimeMs = st.mtimeMs;
+  return entry.records;
 }
 
 function emptySummary() {

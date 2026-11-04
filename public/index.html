@@ -263,8 +263,8 @@ function render() {
       <div class="row">
         <span class="src ${s.source}">${esc(s.source)}</span>
         ${s.kind === 'desktop'
-          ? '<span class="kind desktop" title="桌面端 / Cowork（来自 transcript，不支持远程审批）">🖥️ 桌面</span>'
-          : '<span class="kind terminal" title="终端 CLI（hook 驱动，支持远程审批）">⌨️ 终端</span>'}
+          ? '<span class="kind desktop" title="桌面端（只读观测）">🖥️ 桌面</span>'
+          : `<span class="kind terminal" title="${s.via === 'watch' ? '终端 CLI（只读观测）' : '终端 CLI（hook 上报）'}">⌨️ 终端</span>`}
         <span class="pill ${s.status}"><i></i>${statusText(s.status)}</span>
         <button class="x" title="从面板移除" onclick="dismiss('${esc(s.id)}')">✕</button>
       </div>
@@ -334,9 +334,18 @@ function renderUsage(u) {
   const box = document.getElementById('usage');
   const title = document.getElementById('usageTitle');
   const note = document.getElementById('usageNote');
+  if (u && u.disabled) {
+    title.style.display = 'none'; box.style.display = 'none'; note.style.display = 'none';
+    return;
+  }
   title.style.display = 'flex';
   box.style.display = 'grid';
   note.style.display = 'block';
+  if (u && u.loading) {
+    box.innerHTML = '<div class="stat"><div class="stat-head"><span class="ico">📊</span><span class="lbl">用量</span></div><div class="sub">正在读取本地记录…</div></div>';
+    note.textContent = '首次读取可能需要一些时间，之后只处理新增内容。';
+    return;
+  }
   if (!u || u.error) {
     box.innerHTML = `<div class="stat"><div class="stat-head"><span class="ico">📊</span><span class="lbl">用量</span></div><div class="sub">读不到 ~/.claude 数据${u && u.error ? '：' + esc(u.error) : ''}</div></div>`;
     note.textContent = '';
@@ -345,13 +354,22 @@ function renderUsage(u) {
   const tile = (ico, lbl, val, sub, accent) =>
     `<div class="stat${accent ? ' accent' : ''}"><div class="stat-head"><span class="ico">${ico}</span><span class="lbl">${lbl}</span></div>` +
     `<div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+  const limits = u.codexLimits;
+  const quotaTile = (window, name) => {
+    if (!window) return '';
+    const reset = window.resetsAt ? new Date(window.resetsAt * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '未知';
+    return tile('🤖', name, Math.round(window.remainingPercent) + '%', `已用 ${Math.round(window.usedPercent)}% · ${reset} 重置`, true);
+  };
   box.innerHTML =
     tile('🎯', '今日 tokens', fmtTok(u.today.total), `输入 ${fmtTok(u.today.input)} · 输出 ${fmtTok(u.today.output)}`) +
     tile('💰', '今日成本', '$' + u.today.cost.toFixed(2), '等效 API 价值', true) +
     tile('⏱️', `近 ${u.blockHours}h tokens`, fmtTok(u.block.total), '$' + u.block.cost.toFixed(2)) +
     tile('🔥', '燃烧速率', fmtTok(u.burnPerMin), 'tokens / 分钟') +
-    tile('📅', '近 7 日成本', '$' + u.week.cost.toFixed(2), fmtTok(u.week.total) + ' tokens', true);
-  note.textContent = (u.pricingNote || '') + (u.models && u.models.length ? '　模型: ' + u.models.join(', ') : '');
+    tile('📅', '近 7 日成本', '$' + u.week.cost.toFixed(2), fmtTok(u.week.total) + ' tokens', true) +
+    quotaTile(limits && limits.primary, 'Codex 当前额度剩余') +
+    quotaTile(limits && limits.secondary, 'Codex 次级额度剩余');
+  note.textContent = (u.pricingNote || '') + (u.models && u.models.length ? '　模型: ' + u.models.join(', ') : '') +
+    (limits ? `　Codex 限额来自本地记录，更新于 ${new Date(limits.observedAt).toLocaleString('zh-CN')}` : '');
 }
 
 // ---- 扫码连接 ----

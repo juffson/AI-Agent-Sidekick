@@ -6,6 +6,7 @@
   "bin": { "sidekick": "server.js" },
   "scripts": {
     "start": "node server.js",
+    "observe": "node server.js --observe",
     "setup": "node setup-claude-hooks.js",
     "unsetup": "node setup-claude-hooks.js --remove",
     "demo": "node simulate.js"

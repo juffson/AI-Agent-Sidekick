@@ -12,6 +12,22 @@ Claude / Codex hooks ──curl──> Mac daemon (server.js) ──SSE──> i
 
 ## 快速开始
 
+### 只读观测（推荐先用这个）
+
+```bash
+npm run observe
+# 等价于 node server.js --observe
+```
+
+打开终端显示的地址即可。此模式只读取 Claude 的本地 transcript 和 Codex 的
+`~/.codex/sessions/` rollout 记录；不需要运行 `setup-claude-hooks.js`，也不会向会话发事件、改变权限决定或等待审批。Claude token/等效成本在后台统计，首次需要读取近期记录，之后只解析新增内容；Codex 的剩余额度百分比来自本地记录中的最近一次限额快照，可能滞后。今日战报的全量扫描仍关闭。
+
+只读观测能显示会话活动、最近工具和本轮结束；Claude 的状态有时需要靠最后一条记录推断。权限弹窗本身不会完整写入 transcript，因此**不能可靠地判断“待确认”或从 iPad 远程批准**。Codex 本地记录格式可能随版本变化，读不到时不会影响原会话。
+
+如果之前已运行过本项目的 hook 安装脚本，旧 hook 仍会在 Claude 侧执行；想彻底避免它们参与会话，先运行 `node setup-claude-hooks.js --remove`。只读模式下即使旧 hook 仍在，本服务也会立即放行，不处理审批。
+
+### hook 接入与远程审批
+
 ```bash
 cd sidekick   # 你的文件夹（当前叫 cc-monitor，可重命名为 sidekick）
 
@@ -49,7 +65,7 @@ daemon 监听 Claude/Codex 的 hook 生命周期事件，映射成 4 种状态�
 
 dashboard 顶部会显示一条用量条：**今日 tokens、今日成本、近 5h tokens/成本、燃烧速率、近 7 日成本**。
 
-数据来自 Claude Code 自己写的对话记录 `~/.claude/projects/**/*.jsonl`（和 ccusage / claude-monitor 同一份），daemon 每 30 秒重算一次（带 mtime 缓存，不会重复读文件）。按 `message.id` 全局去重，避免 subagent 记录重复计数。
+数据来自 Claude Code 自己写的对话记录 `~/.claude/projects/**/*.jsonl`（和 ccusage / claude-monitor 同一份），daemon 每 30 秒在后台重算一次，更新时只解析新增字节。按 `message.id` 全局去重，避免 subagent 记录重复计数。
 
 成本是**等效 API 成本**——如果你是 Max/Pro 订阅，实际不按 token 计费，这里只是按官方 API 单价估算的价值参考。价格表内置在 `usage.js`，按模型 family（opus/sonnet/haiku）匹配，认不出的新模型默认按 sonnet 档。想自定义价格，在项目根目录放一个 `pricing.json`：
 
